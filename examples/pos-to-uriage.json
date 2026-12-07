@@ -1,0 +1,18 @@
+{
+  "input": { "encoding": "auto" },
+  "output": { "encoding": "utf-8-bom", "newline": "crlf", "date_format": "yyyy-mm-dd" },
+  "columns": [
+    { "name": "売上日", "from": "日付", "type": "date", "required": true },
+    { "name": "店舗", "from": "店舗", "type": "text", "required": true },
+    { "name": "伝票番号", "from": "伝票番号", "type": "code", "required": true },
+    { "name": "区分", "from": "区分", "type": "text" },
+    { "name": "商品コード", "from": "商品コード", "type": "code", "required": true },
+    { "name": "商品名", "from": "商品名", "type": "text" },
+    { "name": "数量", "from": "数量", "type": "int", "required": true },
+    { "name": "金額", "from": "金額", "type": "int", "required": true },
+    { "name": "税率", "from": "税率", "type": "code" },
+    { "name": "支払方法", "from": "支払方法", "type": "text" }
+  ],
+  "skip_rows_where": [ { "from": "区分", "equals": ["取消"] } ],
+  "summary": { "by": ["売上日", "店舗"], "sum": ["数量", "金額"] }
+}

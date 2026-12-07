@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CSV の読みかえ（見本）</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <h1>レジの CSV を、決まった形に読みかえる（見本）</h1>
+  <p>Shift_JIS のレジの CSV を読み、日付・金額・コードの書き方をそろえて、売上の表と日ごとの集計を出します。
+     <strong>ファイルはこのブラウザの中だけで変換し、どこにも送りません。</strong>
+     変換するのは、コマンド（Go）と同じプログラムです。データはすべて架空です。</p>
+</header>
+
+<main>
+  <section class="panel">
+    <h2>1. 元の CSV</h2>
+    <div class="buttons">
+      <button id="sample" disabled>見本のデータ（2,000行・Shift_JIS）で試す</button>
+      <label class="file">手元の CSV を選ぶ<input id="file" type="file" accept=".csv,.txt,.tsv" disabled></label>
+    </div>
+    <div class="buttons">
+      <label>大きいデータで速さを試す：
+        <select id="rows">
+          <option value="100000">10万行</option>
+          <option value="300000" selected>30万行</option>
+          <option value="1000000">100万行（メモリを多く使います）</option>
+        </select>
+      </label>
+      <button id="big" disabled>作って変換する</button>
+    </div>
+    <p id="source" class="note">まだ読みこんでいません。</p>
+  </section>
+
+  <section class="panel">
+    <h2>2. 変換の決まり（JSON）</h2>
+    <details>
+      <summary>決まりを見る・書きかえる</summary>
+      <textarea id="config" spellcheck="false" rows="18"></textarea>
+      <p class="note">列の type は text（文字）・code（コード。全角を半角に、先頭の0は残す）・int（金額や数量。「1,234」「￥1,234」「△100」を読む）・date（「2026/4/1」「令和8年4月1日」「20260401」などを読む）。</p>
+    </details>
+    <button id="run" disabled>この決まりで変換する</button>
+  </section>
+
+  <section class="panel" id="result" hidden>
+    <h2>3. 結果</h2>
+    <p id="stats" class="stats" role="status"></p>
+    <p id="error" class="error" role="alert" hidden></p>
+    <div class="buttons" id="downloads"></div>
+    <h3>売上の表（はじめの20行）</h3>
+    <div class="scroll"><table id="out"></table></div>
+    <h3>はじいた行（理由つき）</h3>
+    <div class="scroll"><table id="errs"></table></div>
+    <h3>日ごと・店ごとの集計（はじめの20行）</h3>
+    <div class="scroll"><table id="sum"></table></div>
+  </section>
+</main>
+
+<footer>
+  <p>見本です。お店・商品・金額は架空です。ブラウザの中での速さは、コマンドで動かすより遅くなります（README の計測を見てください）。</p>
+</footer>
+
+<script src="wasm_exec.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

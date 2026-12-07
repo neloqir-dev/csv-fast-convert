@@ -1,0 +1,27 @@
+name: テスト
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.27.1" # デモの wasm が同じバイトになるよう、版を固定する
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: go vet ./...
+      - run: go test ./...
+      - run: ./scripts/build-demo.sh
+      - name: デモのファイルが最新か
+        run: git diff --exit-code docs/
+      - run: node --test tests/

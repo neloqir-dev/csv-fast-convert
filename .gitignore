@@ -1,0 +1,4 @@
+/bench-work/
+/csvconv
+*.tmp
+.DS_Store
