@@ -60,3 +60,12 @@ test("デモの wasm に、変更の記録（commit）の番号が入ってい�
   // 入っていると、commit のたびに中身が変わり、「デモのファイルが最新か」を確かめられない（build-demo.sh の -buildvcs=false）
   assert.equal(readFileSync(join(docs, "csvconv.wasm")).includes("vcs="), false);
 });
+
+test("同じ見出しが2つあるファイルは、デモでも知らせる", async () => {
+  await loadWasm();
+  const csv = "金額,金額\n100,999\n";
+  const r = globalThis.csvconvConvert(new TextEncoder().encode(csv), '{"columns":[{"name":"金額","type":"int"}]}');
+  assert.equal(r.error, undefined);
+  assert.match(r.warnings, /「金額」が2つ以上あります/);
+  assert.match(readFileSync(join(docs, "app.js"), "utf8"), /r\.warnings/);
+});

@@ -69,3 +69,39 @@ func TestFormats(t *testing.T) {
 		}
 	}
 }
+
+func TestParseIntRejectsAmbiguous(t *testing.T) {
+	for in, want := range map[string]error{
+		"△-100": errTwoSigns, "--100": errTwoSigns, "-(100)": errTwoSigns, "△￥-1,000": errTwoSigns, "+-5": errTwoSigns,
+		"12,34": errComma, "1,2,3": errComma, "1,,234": errComma, "1234,567": errComma, "1,23": errComma, "12,34.00": errComma,
+	} {
+		if v, err := parseInt(in); err != want {
+			t.Errorf("%q: got %d %v, want %v", in, v, err, want)
+		}
+	}
+	for in, want := range map[string]int64{
+		"-￥1,234": -1234, "￥-1,234": -1234, "△￥1,234,567円": -1234567, "１，２３４": 1234, "1,234.00": 1234, "(1,234)": -1234, "12,345": 12345,
+	} {
+		if v, err := parseInt(in); err != nil || v != want {
+			t.Errorf("%q: got %d %v, want %d", in, v, err, want)
+		}
+	}
+}
+
+func TestParseDateRejectsAmbiguous(t *testing.T) {
+	for in, want := range map[string]error{
+		"R60401": errNotDate, "R070401": errNotDate, "令和8": errNotDate, "令和0年4月1日": errBadDate, "R0.4.1": errBadDate,
+		"令和100年4月1日": errBadDate, "70401": errAmbiguousDate, "41231": errAmbiguousDate,
+	} {
+		if d, err := parseDate(in); err != want {
+			t.Errorf("%q: got %v %v, want %v", in, d, err, want)
+		}
+	}
+	for in, want := range map[string]string{
+		"R8-4-1": "2026-04-01", "H31/4/30": "2019-04-30", "Ｒ８．４．１": "2026-04-01", "R元.5.1": "2019-05-01", "42000": "2014-12-27", "49999": "2036-11-20",
+	} {
+		if d, err := parseDate(in); err != nil || formatDate(d, "yyyy-mm-dd") != want {
+			t.Errorf("%q: got %v %v, want %s", in, d, err, want)
+		}
+	}
+}

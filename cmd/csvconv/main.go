@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"sync"
+	"syscall"
 	"time"
 
 	"neloqir.dev/csvconv/internal/convert"
@@ -19,6 +22,7 @@ import (
 )
 
 func main() {
+	removeTempsOnStop()
 	if len(os.Args) < 2 {
 		usage()
 		os.Exit(2)
@@ -143,6 +147,12 @@ func runConvert(args []string) error {
 		}
 	} else {
 		os.Remove(ef.Name())
+		// 前の回の一覧が残っていると、まだはじいた行があるように見える（ここに来るのは -overwrite のときだけ）
+		if err := os.Remove(*errPath); err == nil {
+			fmt.Fprintf(os.Stderr, "前の回のはじいた行の一覧を消しました: %s\n", *errPath)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
 	}
 	if cfg.Summary != nil {
 		sf, err := tempNear(*sumPath)
@@ -164,8 +174,11 @@ func runConvert(args []string) error {
 	mb := float64(info.Size()) / 1e6
 	fmt.Fprintf(os.Stderr, "読んだ文字コード: %s\n", st.Encoding)
 	fmt.Fprintf(os.Stderr, "行: %d（書いた %d・飛ばした %d・はじいた %d）\n", st.Rows, st.Written, st.Skipped, st.Rejected)
+	for _, w := range st.Warnings {
+		fmt.Fprintf(os.Stderr, "注意: %s\n", w)
+	}
 	if st.InvalidBytes > 0 {
-		fmt.Fprintf(os.Stderr, "Shift_JIS として読めなかったバイト: %d（その行ははじきました）\n", st.InvalidBytes)
+		fmt.Fprintf(os.Stderr, "Shift_JIS として読めなかったバイト: %d（出す列にある行は、はじきました。使わない列や、飛ばした行にあるものは、はじいていません）\n", st.InvalidBytes)
 	}
 	fmt.Fprintf(os.Stderr, "かかった時間: %.2f 秒（%.1f MB、1秒あたり %.0f 行）\n", elapsed.Seconds(), mb, float64(st.Rows)/elapsed.Seconds())
 	fmt.Fprintf(os.Stderr, "出力: %s\n", *outPath)
@@ -224,31 +237,67 @@ func runGen(args []string) error {
 
 func checkPaths(in string, outs []string, overwrite bool) error {
 	var inAbs string
+	var inInfo os.FileInfo
 	if in != "" {
 		inAbs, _ = filepath.Abs(in)
+		inInfo, _ = os.Stat(in)
 	}
 	seen := map[string]bool{}
 	for _, o := range outs {
 		abs, _ := filepath.Abs(o)
-		if abs == inAbs {
+		info, statErr := os.Stat(o)
+		// 名前がちがっても同じファイルのことがある（大文字と小文字を区別しない機械の pos.csv と POS.csv、リンク）
+		if abs == inAbs || (inInfo != nil && statErr == nil && os.SameFile(inInfo, info)) {
 			return fmt.Errorf("出力先 %s が、元のファイルと同じです（元のファイルは書きかえません）", o)
 		}
 		if seen[abs] {
 			return fmt.Errorf("出力先 %s が2回出てきます", o)
 		}
 		seen[abs] = true
-		if _, err := os.Stat(o); err == nil && !overwrite {
+		if statErr == nil && !overwrite {
 			return fmt.Errorf("出力先 %s がすでにあります（上書きするなら -overwrite）", o)
 		}
 	}
 	return nil
 }
 
+// temps は、作った仮のファイル。途中で止められたときに消す（名前を変えたあとのものは、もう無いので何も起きない）。
+var (
+	tempsMu sync.Mutex
+	temps   []*os.File
+)
+
+// removeTempsOnStop は、Ctrl+C などで止められたとき、書きかけの仮のファイルを消してから終わるようにする。
+// 強制終了（kill -9）や停電では動かない。
+func removeTempsOnStop() {
+	c := make(chan os.Signal, 1)
+	signal.Notify(c, os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	go func() {
+		sig := <-c
+		tempsMu.Lock() // このあと新しい仮のファイルは作られない
+		for _, f := range temps {
+			if os.Remove(f.Name()) != nil {
+				f.Close() // Windows では、開いているファイルを消せない
+				os.Remove(f.Name())
+			}
+		}
+		fmt.Fprintln(os.Stderr, "途中で止めました（書きかけのファイルは消しました）")
+		code := 1
+		if s, ok := sig.(syscall.Signal); ok {
+			code = 128 + int(s)
+		}
+		os.Exit(code)
+	}()
+}
+
 func tempNear(path string) (*os.File, error) {
+	tempsMu.Lock()
+	defer tempsMu.Unlock()
 	f, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return nil, err
 	}
+	temps = append(temps, f)
 	// 仮のファイルは本人だけが読める形で作られるので、ふつうのファイルと同じにする
 	if err := f.Chmod(0o644); err != nil {
 		cleanup(f)

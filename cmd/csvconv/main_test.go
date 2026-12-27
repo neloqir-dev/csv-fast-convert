@@ -1,10 +1,13 @@
 package main
 
 import (
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"neloqir.dev/csvconv/internal/sjis"
 )
 
 func write(t *testing.T, p, s string) {
@@ -98,5 +101,90 @@ func TestMissingHeaderMessage(t *testing.T) {
 	}
 	if got := strings.Join(files(t, d), " "); got != "pos.csv" {
 		t.Fatalf("残ったファイル: %s", got)
+	}
+}
+
+const headPos = "日付,店舗,伝票番号,区分,商品コード,商品名,数量,金額,税率,支払方法\n"
+
+// stderrOf は f を動かし、画面（標準エラー）に出た文字を返す。
+func stderrOf(t *testing.T, f func() error) (string, error) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := os.Stderr
+	os.Stderr = w
+	ferr := f()
+	os.Stderr = old
+	w.Close()
+	b, _ := io.ReadAll(r)
+	return string(b), ferr
+}
+
+func TestRefusesSameFileByAnotherName(t *testing.T) {
+	d := t.TempDir()
+	in := filepath.Join(d, "pos.csv")
+	src := headPos + "2026/4/1,本店,1,通常,1,パン,1,100,8%,現金\n"
+	write(t, in, src)
+	// 大文字と小文字を区別しない機械では POS.csv が同じファイル。どの機械でも試せるよう、同じファイルの別の名前（ハードリンク）でも見る
+	link := filepath.Join(d, "link.csv")
+	if err := os.Link(in, link); err != nil {
+		t.Skip(err)
+	}
+	outs := [][]string{{"-out", link}, {"-out", filepath.Join(d, "o.csv"), "-errors", link}}
+	upper := filepath.Join(d, "POS.csv")
+	if _, err := os.Stat(upper); err == nil {
+		outs = append(outs, []string{"-out", upper})
+	}
+	for _, o := range outs {
+		err := runConvert(append([]string{"-config", "../../examples/pos-to-uriage.json", "-in", in, "-overwrite"}, o...))
+		if err == nil || !strings.Contains(err.Error(), "元のファイルと同じ") {
+			t.Errorf("%v: %v", o, err)
+		}
+	}
+	if b, _ := os.ReadFile(in); string(b) != src {
+		t.Fatal("元のファイルが変わった")
+	}
+}
+
+func TestOldErrorListIsRemoved(t *testing.T) {
+	d := t.TempDir()
+	in, out := filepath.Join(d, "pos.csv"), filepath.Join(d, "out.csv")
+	args := []string{"-config", "../../examples/pos-to-uriage.json", "-in", in, "-out", out, "-overwrite"}
+	write(t, in, headPos+"2026/02/30,本店,1,通常,1,パン,1,100,8%,現金\n")
+	if err := runConvert(args); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files(t, d), " "); got != "out.csv out.errors.csv out.summary.csv pos.csv" {
+		t.Fatal(got)
+	}
+	write(t, in, headPos+"2026/02/28,本店,1,通常,1,パン,1,100,8%,現金\n")
+	msg, err := stderrOf(t, func() error { return runConvert(args) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(files(t, d), " "); got != "out.csv out.summary.csv pos.csv" {
+		t.Fatal(got)
+	}
+	if !strings.Contains(msg, "前の回のはじいた行の一覧を消しました") {
+		t.Error(msg)
+	}
+}
+
+func TestInvalidByteMessageIsTrue(t *testing.T) {
+	d := t.TempDir()
+	in := filepath.Join(d, "pos.csv")
+	// 使わない列（備考）だけに、Shift_JIS として読めないバイト
+	head, _ := sjis.Encode(strings.Replace(headPos, "\n", ",備考\n", 1) + "2026/4/1,本店,1,通常,1,パン,1,100,8%,現金,")
+	write(t, in, string(head)+"\x85\x40\n")
+	msg, err := stderrOf(t, func() error {
+		return runConvert([]string{"-config", "../../examples/pos-to-uriage.json", "-in", in, "-out", filepath.Join(d, "o.csv")})
+	})
+	if err != nil || !strings.Contains(msg, "書いた 1・") || !strings.Contains(msg, "読めなかったバイト: 1") {
+		t.Fatal(err, msg)
+	}
+	if strings.Contains(msg, "その行ははじきました") || !strings.Contains(msg, "使わない列") {
+		t.Error(msg)
 	}
 }

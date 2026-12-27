@@ -94,7 +94,8 @@
       $("stats").textContent =
         `${s.rows.toLocaleString()} 行（${mb(s.bytes)}・${s.encoding === "shift_jis" ? "Shift_JIS" : "UTF-8"}）を ${sec < 0.1 ? "0.1 秒未満" : sec.toFixed(2) + " 秒"}で変換：` +
         `書いた ${s.written.toLocaleString()}・飛ばした（取消） ${s.skipped.toLocaleString()}・はじいた ${s.rejected.toLocaleString()}` +
-        (s.invalidBytes ? `・読めなかったバイト ${s.invalidBytes}` : "") + "（このブラウザの中で測った時間）";
+        (s.invalidBytes ? `・読めなかったバイト ${s.invalidBytes}` : "") + "（このブラウザの中で測った時間）" +
+        (r.warnings ? "　注意：" + r.warnings : "");
       const outText = r.outputEncoding === "shift_jis" ? globalThis.csvconvDecode(r.output) : new TextDecoder().decode(r.output);
       fillTable($("out"), outText, 20);
       const td = new TextDecoder(); // 画面に出すときは BOM を落としてよい（保存するファイルには残る）

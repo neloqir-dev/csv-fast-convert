@@ -46,6 +46,7 @@ func convertJS(_ js.Value, args []js.Value) any {
 	res["errors"] = bytesToJS(errs.Bytes()) // 文字列にすると、JS 側で先頭の BOM が落ちる
 	res["summary"] = bytesToJS(sum.Bytes())
 	res["ms"] = ms
+	res["warnings"] = strings.Join(st.Warnings, "。")
 	res["stats"] = map[string]any{
 		"encoding": st.Encoding, "rows": st.Rows, "written": st.Written, "skipped": st.Skipped,
 		"rejected": st.Rejected, "invalidBytes": st.InvalidBytes, "bytes": len(in),

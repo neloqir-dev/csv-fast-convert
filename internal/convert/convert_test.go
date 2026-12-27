@@ -202,3 +202,29 @@ func TestExampleConfigLoads(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFormulaInErrorListIsSafe(t *testing.T) {
+	in := head6 + "2026/4/1,本店,通常,1,パン,=1+1\n2026/4/1,本店,通常,2,パン,@SUM(A1)\n2026/4/1,本店,通常,3,パン,\"\t=1\"\n" +
+		"2026/4/1,本店,通常,4,パン,-1.5\n=1+1,本店\n2026/4/1,本店,通常,5,パン,要確認\n"
+	_, errs, st, err := run(t, load(t, cfgJSON), []byte(in), Options{})
+	if err != nil || st.Rejected != 6 {
+		t.Fatal(err, st, errs)
+	}
+	for _, want := range []string{"2,金額,'=1+1,", "3,金額,'@SUM(A1),", "4,金額,'\t=1,", "5,金額,-1.5,", "6,,\"'=1+1,本店\",", "7,金額,要確認,"} {
+		if !strings.Contains(errs, "\n"+want) {
+			t.Errorf("%q がない:\n%q", want, errs)
+		}
+	}
+}
+
+func TestDuplicateHeaderWarns(t *testing.T) {
+	in := "日付,店舗,区分,商品コード,商品名,金額,金額,備考,備考\n2026/4/1,本店,通常,1,パン,100,999,,\n"
+	out, _, st, err := run(t, load(t, cfgJSON), []byte(in), Options{})
+	if err != nil || !strings.HasSuffix(out, ",100\n") {
+		t.Fatal(err, out)
+	}
+	// 使わない列（備考）が2つあっても、知らせない
+	if len(st.Warnings) != 1 || !strings.Contains(st.Warnings[0], "「金額」が2つ以上あります") {
+		t.Fatalf("%q", st.Warnings)
+	}
+}

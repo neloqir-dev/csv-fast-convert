@@ -30,9 +30,10 @@ type Stats struct {
 	BytesRead    int64
 	Rows         int // 見出しを除いた行の数
 	Written      int
-	Skipped      int // skip_rows_where に当てはまった行
-	Rejected     int // はじいた行
-	InvalidBytes int // Shift_JIS として読めなかったバイト
+	Skipped      int      // skip_rows_where に当てはまった行
+	Rejected     int      // はじいた行
+	InvalidBytes int      // Shift_JIS として読めなかったバイト
+	Warnings     []string // 止めはしないが、知らせること
 	Summary      []SummaryRow
 }
 
@@ -110,15 +111,30 @@ func Run(cfg *Config, in io.Reader, out io.Writer, errOut io.Writer, opt Options
 		}
 	}
 	index := map[string]int{}
+	dups := map[string]bool{}
 	for i, h := range header {
 		h = trimSpace(strings.TrimPrefix(h, "\uFEFF"))
-		if _, dup := index[h]; !dup {
+		if _, dup := index[h]; dup {
+			dups[h] = true
+		} else {
 			index[h] = i
 		}
 	}
 	plan, err := makePlan(cfg, index, header)
 	if err != nil {
 		return st, err
+	}
+	warn := func(name string) {
+		if dups[name] {
+			dups[name] = false // 1つの見出しにつき1回だけ
+			st.Warnings = append(st.Warnings, fmt.Sprintf("見出し「%s」が2つ以上あります。いちばん左の列を使いました", name))
+		}
+	}
+	for _, c := range cfg.Columns {
+		warn(c.From)
+	}
+	for _, m := range cfg.Skip {
+		warn(m.From)
 	}
 
 	// 書く側
@@ -155,7 +171,7 @@ func Run(cfg *Config, in io.Reader, out io.Writer, errOut io.Writer, opt Options
 	reject := func(line int, col, val, reason string) error {
 		st.Rejected++
 		if ew != nil {
-			ew.Write([]string{strconv.Itoa(line), col, clip(val, 100), reason})
+			ew.Write([]string{strconv.Itoa(line), col, formulaSafeUnlessNumber(clip(val, 100)), reason})
 		}
 		if opt.MaxErrors > 0 && st.Rejected > opt.MaxErrors {
 			return ErrTooManyErrors

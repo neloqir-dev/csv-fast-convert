@@ -1,8 +1,9 @@
 :root { --ink: #222; --sub: #5b5b5b; --line: #ddd; --accent: #1f5f8b; --bg: #f7f7f5; --bad: #a3261b; }
 * { box-sizing: border-box; }
-body { margin: 0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: var(--ink); background: var(--bg); line-height: 1.75; }
+body { margin: 0; font-family: system-ui, -apple-system, "Hiragino Sans", "Noto Sans JP", sans-serif; color: var(--ink); background: var(--bg); line-height: 1.75; text-wrap: pretty; word-break: auto-phrase; }
 header, main, footer { max-width: 1100px; margin: 0 auto; padding: 0 20px; }
 header { padding-top: 28px; }
+h1, h2, h3 { text-wrap: balance; }
 h1 { font-size: 1.5rem; line-height: 1.45; margin: 0 0 8px; }
 h2 { font-size: 1.15rem; margin: 0 0 10px; }
 h3 { font-size: 1rem; margin: 20px 0 6px; }
@@ -13,7 +14,9 @@ button, .button, .file { font: inherit; padding: 8px 14px; border-radius: 6px; b
 .file input { display: none; }
 .button { background: #fff; color: var(--accent); }
 button:disabled { opacity: .5; cursor: default; }
-select { font: inherit; padding: 6px; }
+select { font: inherit; padding: 6px; min-height: 44px; max-width: 100%; }
+.buttons label { max-width: 100%; }
+summary { padding: 9px 0; cursor: pointer; }
 textarea { width: 100%; font: 13px/1.5 ui-monospace, Menlo, monospace; padding: 10px; border: 1px solid var(--line); border-radius: 6px; }
 .note { color: var(--sub); font-size: .92rem; }
 .stats { font-weight: 600; }
