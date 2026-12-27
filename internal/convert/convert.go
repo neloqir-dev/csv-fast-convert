@@ -92,17 +92,22 @@ func Run(cfg *Config, in io.Reader, out io.Writer, errOut io.Writer, opt Options
 		}
 	}
 
-	r := csv.NewReader(lines)
-	r.Comma, _ = utf8.DecodeRuneInString(cfg.Input.Delimiter)
-	r.FieldsPerRecord = -1
-	r.ReuseRecord = true
-
-	header, err := r.Read()
+	r := &recordReader{br: lines, comma: cfg.Input.Delimiter[0], line: cfg.Input.SkipLines}
+	headLine, header, err := r.read(0, func([]string) bool { return false })
 	if err != nil {
 		if err == io.EOF {
 			return st, errors.New("ファイルが空です")
 		}
 		return st, fmt.Errorf("見出しの行が読めません: %w", err)
+	}
+	header = append([]string(nil), header...) // 入れ物は、次の行を読むと使い回される
+	cols := len(header)
+	if r.line > headLine && cols > 1 {
+		for _, s := range r.ahead {
+			if len(splitLoose(s, r.comma)) >= cols {
+				return st, fmt.Errorf("見出しの行が読めません: %w", errQuote) // データの行を巻きこんでいる
+			}
+		}
 	}
 	index := map[string]int{}
 	for i, h := range header {
@@ -161,33 +166,47 @@ func Run(cfg *Config, in io.Reader, out io.Writer, errOut io.Writer, opt Options
 	agg := newAggregator(cfg)
 	row := make([]string, len(cfg.Columns))
 	ints := make([]int64, len(cfg.Columns))
+	looksLikeRow := func(rec []string) bool {
+		if cols < 2 || len(rec) != cols || allEmpty(rec) {
+			return false
+		}
+		if plan.skip(rec) {
+			return true
+		}
+		for i, c := range cfg.Columns {
+			if _, _, err := convertValue(c, rec[plan.from[i]], cfg); err != nil {
+				return false
+			}
+		}
+		return true
+	}
 	for {
-		rec, err := r.Read()
+		line, rec, err := r.read(cols, looksLikeRow)
 		if err == io.EOF {
 			break
 		}
-		st.Rows++
-		if err != nil {
-			var pe *csv.ParseError
-			if errors.As(err, &pe) && pe.Err != csv.ErrFieldCount {
-				if e := reject(pe.StartLine+cfg.Input.SkipLines, "", "", "CSV として読めません（"+csvReason(pe.Err)+"）"); e != nil {
-					return finish(st, dec, cw, sjw, bw, ew, ebw, agg, e)
-				}
-				continue
+		if err == errBareQuote || err == errQuote {
+			st.Rows++
+			if e := reject(line, "", "", "CSV として読めません（"+err.Error()+"）"); e != nil {
+				return finish(st, dec, cw, sjw, bw, ew, ebw, agg, e)
 			}
-			if !errors.As(err, &pe) {
-				return finish(st, dec, cw, sjw, bw, ew, ebw, agg, err)
-			}
+			continue
 		}
-		line, _ := r.FieldPos(0)
-		line += cfg.Input.SkipLines
+		if err != nil {
+			return finish(st, dec, cw, sjw, bw, ew, ebw, agg, err)
+		}
+		if len(rec) != cols && allEmpty(rec) {
+			continue // 空の行は数えない
+		}
+		st.Rows++
 
-		if len(rec) < plan.need {
-			if allEmpty(rec) {
-				st.Rows-- // 空の行は数えない
-				continue
+		// 列の数が見出しとちがう行は、値が横にずれているかもしれないので、書かない
+		if len(rec) != cols {
+			why := fmt.Sprintf("列が足りません（%d列。%d列いります）", len(rec), cols)
+			if len(rec) > cols {
+				why = fmt.Sprintf("列が多すぎます（%d列。見出しは%d列。「,」などの区切りの文字が入った値は「\"」で囲みます）", len(rec), cols)
 			}
-			if e := reject(line, "", strings.Join(rec, ","), fmt.Sprintf("列が足りません（%d列。%d列いります）", len(rec), plan.need)); e != nil {
+			if e := reject(line, "", strings.Join(rec, cfg.Input.Delimiter), why); e != nil {
 				return finish(st, dec, cw, sjw, bw, ew, ebw, agg, e)
 			}
 			continue
@@ -259,7 +278,6 @@ func finish(st *Stats, dec *sjis.Reader, cw *csv.Writer, sjw *sjis.Writer, bw *b
 
 type plan struct {
 	from  []int
-	need  int
 	skipI []int
 	skipV []map[string]bool
 }
@@ -281,9 +299,6 @@ func makePlan(cfg *Config, index map[string]int, header []string) (*plan, error)
 		if !ok {
 			missing = append(missing, name)
 			return 0
-		}
-		if i+1 > p.need {
-			p.need = i + 1
 		}
 		return i
 	}
@@ -392,16 +407,6 @@ func clip(s string, n int) string {
 	}
 	r := []rune(s)
 	return string(r[:n]) + "…"
-}
-
-func csvReason(err error) string {
-	switch err {
-	case csv.ErrQuote:
-		return "「\"」の数が合いません"
-	case csv.ErrBareQuote:
-		return "引用符で囲まれていない値の中に「\"」があります"
-	}
-	return err.Error()
 }
 
 // ---- 集計 ----

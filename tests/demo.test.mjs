@@ -55,3 +55,8 @@ test("デモのページは外のサーバーを読まない", () => {
   const html = readFileSync(join(docs, "index.html"), "utf8") + readFileSync(join(docs, "app.js"), "utf8") + readFileSync(join(docs, "style.css"), "utf8");
   assert.doesNotMatch(html, /https?:\/\//);
 });
+
+test("デモの wasm に、変更の記録（commit）の番号が入っていない", () => {
+  // 入っていると、commit のたびに中身が変わり、「デモのファイルが最新か」を確かめられない（build-demo.sh の -buildvcs=false）
+  assert.equal(readFileSync(join(docs, "csvconv.wasm")).includes("vcs="), false);
+});
