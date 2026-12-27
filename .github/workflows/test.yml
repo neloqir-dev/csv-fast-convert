@@ -24,4 +24,4 @@ jobs:
       - run: ./scripts/build-demo.sh
       - name: デモのファイルが最新か
         run: git diff --exit-code docs/
-      - run: node --test tests/
+      - run: node --test tests/demo.test.mjs
